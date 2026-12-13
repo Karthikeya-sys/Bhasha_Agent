@@ -12,7 +12,6 @@ import BhashaSahay.entity.SchemeVerification;
 import BhashaSahay.repository.SchemeRepository;
 import BhashaSahay.repository.SchemeVerificationRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
@@ -77,13 +76,9 @@ public class ContextAwareAssistantService {
                 break;
 
             case "GENERAL_ASSISTANCE":
+            default:
                 answer = handleGeneralAssistance(question);
                 break;
-
-            default:
-                answer = "I can help you understand government schemes "
-                        + "and services. Could you please explain what "
-                        + "assistance you are looking for?";
         }
 
         return new ContextAwareAssistantResponse(
@@ -103,7 +98,19 @@ public class ContextAwareAssistantService {
         SchemeAssistantResponse response =
                 schemeAssistantService.askQuestion(question);
 
-        return response.getAnswer();
+        String databaseAnswer = response.getAnswer();
+
+        if (databaseAnswer == null || databaseAnswer.isBlank()
+                || indicatesNoDatabaseMatch(databaseAnswer)) {
+
+            return askGeminiFallback(
+                    question,
+                    "The local scheme database did not provide a matching "
+                            + "scheme record."
+            );
+        }
+
+        return databaseAnswer;
     }
 
     // ---------------------------------------------------------
@@ -113,21 +120,31 @@ public class ContextAwareAssistantService {
     private String handleEligibilityCheck(
             ContextAnalysisResponse context) {
 
+        String question = context.getQuestion();
+
         if (context.getState() == null
                 || context.getState().isBlank()) {
 
-            return "I can help you check which government schemes "
-                    + "may be suitable for you. First, could you tell "
-                    + "me which state you live in?";
+            return askGeminiFallback(
+                    question,
+                    "The citizen's state is missing. Explain generally "
+                            + "how eligibility is determined and ask "
+                            + "which state the citizen lives in. Do not "
+                            + "make an eligibility decision."
+            );
         }
 
         Set<Long> verifiedSchemeIds = getVerifiedSchemeIds();
 
         if (verifiedSchemeIds.isEmpty()) {
-            return "I can check your eligibility, but our database "
-                    + "does not currently contain verified scheme "
-                    + "information. I don't want to give you an "
-                    + "incorrect result.";
+
+            return askGeminiFallback(
+                    question,
+                    "No verified scheme records are currently available "
+                            + "for an eligibility assessment. Explain "
+                            + "general possibilities without claiming "
+                            + "that the citizen is eligible or ineligible."
+            );
         }
 
         EligibilityCheckRequest request =
@@ -143,7 +160,6 @@ public class ContextAwareAssistantService {
         List<EligibilityResult> allResults =
                 eligibilityService.checkEligibility(request);
 
-        // Only show results belonging to verified schemes.
         List<EligibilityResult> verifiedResults =
                 allResults.stream()
                         .filter(result ->
@@ -151,11 +167,14 @@ public class ContextAwareAssistantService {
                         .toList();
 
         if (verifiedResults.isEmpty()) {
-            return "I could not find a matching verified scheme "
-                    + "in our current records. This does not necessarily "
-                    + "mean that you are ineligible for government "
-                    + "assistance. We may need more information or "
-                    + "additional scheme records.";
+
+            return askGeminiFallback(
+                    question,
+                    "No matching verified scheme was found in the local "
+                            + "database. Explain that other government "
+                            + "schemes may exist and that this is not "
+                            + "an official eligibility decision."
+            );
         }
 
         StringBuilder resultContext = new StringBuilder();
@@ -188,35 +207,27 @@ public class ContextAwareAssistantService {
                 You are BhashaSahay, a friendly government assistance
                 conversational assistant.
 
-                Explain the eligibility assessment to the citizen.
+                Explain the supplied eligibility assessment.
 
-                IMPORTANT RULES:
-
+                RULES:
                 1. Use only the supplied assessment results.
-                2. Do not change any eligibility status.
-                3. POTENTIAL_MATCH means potentially suitable, not
-                   officially approved.
-                4. NOT_ELIGIBLE means one or more recorded conditions
-                   did not match. Explain the reason clearly.
-                5. NEEDS_VERIFICATION means additional information
-                   or official confirmation is required.
-                6. Never guarantee that the citizen will receive a benefit.
+                2. Never change an eligibility status.
+                3. POTENTIAL_MATCH is not official approval.
+                4. NOT_ELIGIBLE means recorded conditions did not match.
+                5. NEEDS_VERIFICATION requires further confirmation.
+                6. Never guarantee a government benefit.
                 7. Explain missing information honestly.
-                8. If more information is needed, ask a simple follow-up
-                   question instead of assuming an answer.
+                8. Ask a simple follow-up when necessary.
                 9. Use simple conversational language.
-                10. Reply in the same language as the citizen whenever
-                    possible.
-                11. Do not expose internal technical terminology.
+                10. Reply in the citizen's language whenever possible.
 
-                CITIZEN'S QUESTION:
-                """ + context.getQuestion() + """
+                CITIZEN QUESTION:
+                """ + question + """
 
                 VERIFIED ELIGIBILITY RESULTS:
                 """ + resultContext + """
 
-                Explain the results naturally and suggest the next
-                useful step for the citizen.
+                Explain the results and suggest the next useful step.
                 """;
 
         return geminiService.askGemini(prompt);
@@ -232,9 +243,13 @@ public class ContextAwareAssistantService {
         String requestedScheme = context.getRequestedScheme();
 
         if (requestedScheme == null || requestedScheme.isBlank()) {
-            return "Which government scheme would you like to know "
-                    + "about? You can tell me its name or describe "
-                    + "the benefit you are looking for.";
+
+            return askGeminiFallback(
+                    context.getQuestion(),
+                    "The exact scheme name was not identified. Help the "
+                            + "citizen understand the topic and ask for "
+                            + "clarification only if necessary."
+            );
         }
 
         Set<Long> verifiedSchemeIds = getVerifiedSchemeIds();
@@ -249,12 +264,26 @@ public class ContextAwareAssistantService {
                 .filter(scheme ->
                         verifiedSchemeIds.contains(scheme.getId()))
                 .toList();
-
         if (verifiedSchemes.isEmpty()) {
-            return "I could not find a matching active and verified "
-                    + "scheme in our records. You can describe the "
-                    + "benefit you are looking for, and I can help "
-                    + "you explore other available options.";
+
+            boolean matchingActiveSchemeExists = schemes.stream()
+                    .anyMatch(Scheme::isActive);
+
+            if (matchingActiveSchemeExists) {
+
+                return schemeAssistantService
+                        .askQuestion(context.getQuestion())
+                        .getAnswer();
+            }
+
+            return askGeminiFallback(
+                    context.getQuestion(),
+                    "The requested scheme was not found in the local "
+                            + "scheme catalogue. Provide general information "
+                            + "if known, explain that current government "
+                            + "details need official confirmation, and "
+                            + "provide an appropriate official portal."
+            );
         }
 
         StringBuilder schemeContext = new StringBuilder();
@@ -293,25 +322,19 @@ public class ContextAwareAssistantService {
                 You are BhashaSahay, a friendly government assistance
                 conversational assistant.
 
-                Explain the requested government scheme directly
-                to the citizen.
+                Explain the requested scheme using the supplied
+                verified information.
 
                 RULES:
+                1. Never invent benefits or eligibility conditions.
+                2. Never invent required documents or procedures.
+                3. Explain unavailable details honestly.
+                4. Do not guarantee approval.
+                5. Explain the application process when available.
+                6. Reply in the citizen's language.
+                7. Use simple, natural conversational language.
 
-                1. Use only the supplied verified scheme information.
-                2. Never invent benefits, eligibility, income limits,
-                   age limits, required documents or procedures.
-                3. Explain the application process in simple steps
-                   when the information is available.
-                4. Clearly identify information that is unavailable.
-                5. Do not guarantee official eligibility or approval.
-                6. If multiple matching schemes are supplied, explain
-                   them separately.
-                7. Reply in the citizen's language whenever possible.
-                8. Use natural spoken language, not technical reports.
-                9. Give a useful next step when possible.
-
-                CITIZEN'S QUESTION:
+                CITIZEN QUESTION:
                 """ + context.getQuestion() + """
 
                 VERIFIED SCHEME INFORMATION:
@@ -333,20 +356,23 @@ public class ContextAwareAssistantService {
         String requestedService = context.getRequestedService();
 
         if (requestedService == null || requestedService.isBlank()) {
-            return "I can help you with government services such as "
-                    + "certificates, identity services and applications. "
-                    + "Which service do you need help with?";
+
+            return askGeminiFallback(
+                    context.getQuestion(),
+                    "The exact government service was not identified. "
+                            + "Explain the general topic and ask for "
+                            + "clarification if needed."
+            );
         }
 
         List<GovernmentServiceResponse> services =
                 governmentServiceManager.search(requestedService);
 
-        // Require a recorded source and verification date before
-        // using service details as verified guidance.
         List<GovernmentServiceResponse> sourcedServices =
                 services.stream()
                         .filter(service ->
-                                "VERIFIED".equalsIgnoreCase(service.getVerificationStatus())
+                                "VERIFIED".equalsIgnoreCase(
+                                        service.getVerificationStatus())
                                         && service.getSourceUrl() != null
                                         && !service.getSourceUrl().isBlank()
                                         && service.getLastVerifiedAt() != null
@@ -354,13 +380,15 @@ public class ContextAwareAssistantService {
                         .toList();
 
         if (sourcedServices.isEmpty()) {
-            return "I understand that you need help with "
-                    + requestedService + ". However, I don't currently "
-                    + "have sufficiently sourced information about this "
-                    + "service. I don't want to give you incorrect "
-                    + "application instructions. Please use the relevant "
-                    + "official government portal or service centre "
-                    + "for confirmation.";
+
+            return askGeminiFallback(
+                    context.getQuestion(),
+                    "The requested service is not available in the "
+                            + "local verified service database. Explain "
+                            + "the general process if known, distinguish "
+                            + "general guidance from confirmed rules, "
+                            + "and provide a relevant official portal."
+            );
         }
 
         StringBuilder serviceContext = new StringBuilder();
@@ -394,7 +422,7 @@ public class ContextAwareAssistantService {
             serviceContext.append("Source: ")
                     .append(service.getSourceUrl()).append("\n");
 
-            serviceContext.append("Last recorded verification date: ")
+            serviceContext.append("Last verification date: ")
                     .append(service.getLastVerifiedAt()).append("\n");
         }
 
@@ -402,77 +430,136 @@ public class ContextAwareAssistantService {
                 You are BhashaSahay, a friendly government services
                 conversational assistant.
 
-                Help the citizen understand how to access the requested
-                government service.
+                Help the citizen understand the requested service.
 
                 RULES:
+                1. Use only the supplied verified service information
+                   for exact government procedures.
+                2. Explain the process in simple steps.
+                3. Mention only supplied required documents.
+                4. Never invent fees, deadlines or application links.
+                5. Explain unavailable details honestly.
+                6. Do not claim an application was submitted.
+                7. Reply in the citizen's language.
+                8. Use friendly conversational language.
 
-                1. Use only the supplied service information.
-                2. Explain the process in simple, numbered steps.
-                3. Mention documents only when listed in the supplied data.
-                4. Do not invent fees, deadlines, office addresses,
-                   processing times or application links.
-                5. If a detail is missing, say it needs confirmation.
-                6. Do not claim that an application has been submitted.
-                7. Explain the next useful action for the citizen.
-                8. Reply in the citizen's language whenever possible.
-                9. Use friendly and natural spoken language.
-                10. Do not expose internal technical terminology.
-
-                CITIZEN'S QUESTION:
+                CITIZEN QUESTION:
                 """ + context.getQuestion() + """
 
-                GOVERNMENT SERVICE INFORMATION:
+                VERIFIED GOVERNMENT SERVICE INFORMATION:
                 """ + serviceContext + """
 
-                Give the citizen a clear, practical answer.
+                Give the citizen a clear and practical answer.
                 """;
 
         return geminiService.askGemini(prompt);
     }
 
     // ---------------------------------------------------------
-    // 5. GENERAL ASSISTANCE
+    // 5. GENERAL ASSISTANCE AND GEMINI FALLBACK
     // ---------------------------------------------------------
 
     private String handleGeneralAssistance(String question) {
 
+        return askGeminiFallback(
+                question,
+                "No special database information is required. "
+                        + "Answer the user's question directly."
+        );
+    }
+
+    private String askGeminiFallback(
+            String question,
+            String additionalContext) {
+
         String prompt = """
-                You are BhashaSahay, a friendly government assistance
-                conversational assistant.
+                You are BhashaSahay, a helpful, friendly and
+                multilingual conversational AI assistant.
 
-                Your main purpose is to help citizens understand
-                government schemes and public services.
+                Your primary focus is helping citizens understand
+                government schemes, public services and useful
+                information. However, you are NOT restricted to
+                government-related questions.
 
-                RULES:
+                You can answer general questions about education,
+                technology, science, daily life, banking concepts,
+                travel, language, mathematics and other ordinary topics.
 
-                1. Understand what the citizen is asking.
-                2. Respond politely in simple, natural language.
-                3. Reply in the same language as the citizen whenever
-                   possible.
-                4. You may answer general conversational questions.
-                5. Do not invent current government schemes, benefits,
-                   eligibility conditions, official procedures, fees
-                   or application links.
-                6. If the question requires government information
-                   that is not available in verified records, explain
-                   that limitation honestly.
-                7. If the question is outside the platform's scope,
-                   politely explain what BhashaSahay can help with.
-                8. Do not expose internal technical terminology.
+                DATABASE CONTEXT:
+                """ + additionalContext + """
 
-                CITIZEN'S QUESTION:
+                IMPORTANT RESPONSE RULES:
+
+                1. Try to answer the user's actual question helpfully.
+                2. Do not reply that you cannot help simply because
+                   information is absent from the local database.
+                3. Use your general knowledge for basic explanations.
+                4. Never pretend that general AI knowledge is verified
+                   or live government information.
+                5. For government schemes and services, distinguish
+                   general explanations from current official rules.
+                6. Never invent scheme benefits, eligibility limits,
+                   application deadlines, fees, documents or procedures.
+                7. If exact current government information is unavailable,
+                   explain what needs official confirmation.
+                8. When relevant, provide a useful official government
+                   website link. Prefer these known official portals:
+
+                   Central schemes:
+                   https://www.myscheme.gov.in/
+                   https://www.india.gov.in/
+
+                   Telangana:
+                   https://www.telangana.gov.in/
+
+                   Aadhaar:
+                   https://uidai.gov.in/
+
+                   Ayushman Bharat:
+                   https://nha.gov.in/
+
+                9. Only provide a portal link when relevant. Do not
+                   invent deep links or claim that you checked a portal.
+                10. If live or latest information is requested, clearly
+                    say when you cannot verify it in real time.
+                11. Reply in the same language as the user whenever
+                    possible.
+                12. Use simple language that an ordinary citizen
+                    can understand.
+                13. Do not expose internal database, API or routing
+                    implementation details.
+                14. Do not force unrelated questions into government
+                    topics.
+                15. Be concise but provide enough information to be useful.
+
+                USER QUESTION:
                 """ + question + """
 
-                Give a helpful, concise conversational response.
+                Provide a natural, direct and helpful answer.
                 """;
 
         return geminiService.askGemini(prompt);
     }
 
     // ---------------------------------------------------------
-    // SHARED VERIFICATION HELPER
+    // 6. HELPER METHODS
     // ---------------------------------------------------------
+
+    private boolean indicatesNoDatabaseMatch(String answer) {
+
+        if (answer == null) {
+            return true;
+        }
+
+        String normalized = answer.toLowerCase();
+
+        return normalized.contains("no matching scheme")
+                || normalized.contains("no schemes found")
+                || normalized.contains("no relevant schemes")
+                || normalized.contains("no scheme is available")
+                || normalized.contains("not found in our database")
+                || normalized.contains("no verified scheme");
+    }
 
     private Set<Long> getVerifiedSchemeIds() {
 

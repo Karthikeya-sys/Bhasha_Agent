@@ -2,32 +2,43 @@
 package BhashaSahay.repository;
 
 import BhashaSahay.entity.Scheme;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface SchemeRepository extends JpaRepository<Scheme, Long> {
 
-    // Search schemes by name (case-insensitive)
+    // Load requiredDocuments together with the scheme.
+    @Override
+    @EntityGraph(attributePaths = "requiredDocuments")
+    List<Scheme> findAll();
+
+    @Override
+    @EntityGraph(attributePaths = "requiredDocuments")
+    Optional<Scheme> findById(Long id);
+
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByNameContainingIgnoreCase(String keyword);
 
-    // Filter schemes by category
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByCategoryIgnoreCase(String category);
 
-    // Filter schemes by government authority
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByAuthorityIgnoreCase(String authority);
 
-    // Retrieve only active schemes
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByActiveTrue();
 
-    // Search active schemes by name
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByNameContainingIgnoreCaseAndActiveTrue(String keyword);
 
-    // Filter active schemes by category
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByCategoryIgnoreCaseAndActiveTrue(String category);
 
-    // Filter active schemes by authority
+    @EntityGraph(attributePaths = "requiredDocuments")
     List<Scheme> findByAuthorityIgnoreCaseAndActiveTrue(String authority);
 }

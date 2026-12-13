@@ -1,8 +1,10 @@
 
 package BhashaSahay.controller;
 
+import BhashaSahay.dto.SchemeVerificationRequest;
 import BhashaSahay.dto.SchemeVerificationResponse;
 import BhashaSahay.service.SchemeVerificationService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -28,5 +30,12 @@ public class SchemeVerificationController {
     public List<SchemeVerificationResponse> getByStatus(
             @PathVariable String status) {
         return verificationService.getByStatus(status);
+    }
+
+    @PostMapping("/{schemeId}")
+    public SchemeVerificationResponse saveVerification(
+            @PathVariable Long schemeId,
+            @Valid @RequestBody SchemeVerificationRequest request) {
+        return verificationService.save(schemeId, request);
     }
 }
