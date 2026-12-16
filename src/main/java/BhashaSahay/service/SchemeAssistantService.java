@@ -217,7 +217,15 @@ public class SchemeAssistantService {
                 13. Mention relevant official source links when available.
                     Never invent a link.
 
-                14. Keep answers concise, friendly and conversational.
+                14. For a government scheme or service question, give a
+                    detailed, well-organised answer in the citizen's language.
+                    Use clear headings and numbered steps where useful. Include
+                    only relevant details that are present in the supplied
+                    record: purpose, benefits, eligible people, eligibility,
+                    documents, online/offline application steps, submission
+                    location, tracking, official link, and details that need
+                    official confirmation. Do not add a section merely to fill
+                    space when the record does not contain that information.
 
                 SCHEME CATALOGUE:
                 """ + schemeContext + """

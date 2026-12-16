@@ -20,6 +20,17 @@ import java.util.stream.Collectors;
 @Service
 public class ContextAwareAssistantService {
 
+    private static final String DETAILED_GOVERNMENT_RESPONSE_FORMAT = """
+            For government schemes and services, provide a detailed, organised
+            answer rather than a short summary. Use simple headings and numbered
+            steps where useful. Include only relevant information supported by
+            the supplied context: purpose, benefits, eligibility, documents,
+            online/offline application process, where to apply, fees, deadlines,
+            tracking, correction or grievance route, and official links. Clearly
+            mark any unavailable detail as requiring confirmation from the
+            responsible department. Do not invent facts or add empty sections.
+            """;
+
     private final ContextExtractionService contextExtractionService;
     private final SchemeAssistantService schemeAssistantService;
     private final EligibilityService eligibilityService;
@@ -93,25 +104,15 @@ public class ContextAwareAssistantService {
     // 1. SCHEME DISCOVERY
     // ---------------------------------------------------------
 
+
     private String handleSchemeDiscovery(String question) {
 
         SchemeAssistantResponse response =
                 schemeAssistantService.askQuestion(question);
 
-        String databaseAnswer = response.getAnswer();
-
-        if (databaseAnswer == null || databaseAnswer.isBlank()
-                || indicatesNoDatabaseMatch(databaseAnswer)) {
-
-            return askGeminiFallback(
-                    question,
-                    "The local scheme database did not provide a matching "
-                            + "scheme record."
-            );
-        }
-
-        return databaseAnswer;
+        return response.getAnswer();
     }
+
 
     // ---------------------------------------------------------
     // 2. ELIGIBILITY CHECK
@@ -227,6 +228,7 @@ public class ContextAwareAssistantService {
                 VERIFIED ELIGIBILITY RESULTS:
                 """ + resultContext + """
 
+                """ + DETAILED_GOVERNMENT_RESPONSE_FORMAT + """
                 Explain the results and suggest the next useful step.
                 """;
 
@@ -340,6 +342,7 @@ public class ContextAwareAssistantService {
                 VERIFIED SCHEME INFORMATION:
                 """ + schemeContext + """
 
+                """ + DETAILED_GOVERNMENT_RESPONSE_FORMAT + """
                 Give a clear and helpful answer.
                 """;
 
@@ -449,6 +452,7 @@ public class ContextAwareAssistantService {
                 VERIFIED GOVERNMENT SERVICE INFORMATION:
                 """ + serviceContext + """
 
+                """ + DETAILED_GOVERNMENT_RESPONSE_FORMAT + """
                 Give the citizen a clear and practical answer.
                 """;
 
@@ -530,11 +534,14 @@ public class ContextAwareAssistantService {
                     implementation details.
                 14. Do not force unrelated questions into government
                     topics.
-                15. Be concise but provide enough information to be useful.
+                15. For government schemes and services, provide the relevant
+                    detailed guidance using headings and numbered steps; do not
+                    reduce an application process to a short summary.
 
                 USER QUESTION:
                 """ + question + """
 
+                """ + DETAILED_GOVERNMENT_RESPONSE_FORMAT + """
                 Provide a natural, direct and helpful answer.
                 """;
 

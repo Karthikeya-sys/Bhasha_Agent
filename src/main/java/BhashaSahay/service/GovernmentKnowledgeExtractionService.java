@@ -6,8 +6,8 @@ import BhashaSahay.entity.KnowledgeImportJob;
 import BhashaSahay.repository.ImportedKnowledgeRecordRepository;
 import BhashaSahay.repository.KnowledgeImportJobRepository;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -186,7 +186,7 @@ public class GovernmentKnowledgeExtractionService {
                         rawData));
             }
 
-            Iterator<JsonNode> children = node.elements();
+            Iterator<JsonNode> children = node.iterator();
 
             while (children.hasNext()) {
                 collectJsonRecords(job, children.next(), records);
